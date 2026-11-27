@@ -56,7 +56,7 @@ Or from a shell:
 claude plugin install token-pet --marketplace QuintusAlp/token-pet
 ```
 
-In the Claude desktop app, where `/plugin` does not run, click **+** next to the prompt box. Choose **Plugins**, then **Add marketplace**, enter `QuintusAlp/token-pet`, and click **Add plugin**.
+The pet lives only in the Claude Code CLI, in a terminal. It does not show in the Claude desktop app, VS Code, or on mobile, even when the plugin is installed: there the area above the prompt stays as it was.
 
 ## Use
 
@@ -91,7 +91,7 @@ claude plugin validate .   # reads the manifest and the hooks module the way Cla
 claude plugin test .       # runs tests/*.test.tsx in a simulated session
 ```
 
-The tests check that every sprite is 12×10 and uses only its own palette. They also check that a fresh conversation shows an egg, that 700k tokens show a Muncher, and that the band steps aside when it has no room.
+The tests check that every sprite is 12×10 and uses only its own palette. They also check that a fresh conversation shows an egg, that the pet does not show in the desktop app, that 700k tokens show a Muncher, and that the band steps aside when it has no room.
 
 ### 4. Type-check (optional)
 
@@ -115,7 +115,7 @@ The thresholds are the `at:` values in `hooks/sprites.ts`. Lower them temporaril
 | `tests/band.test.tsx` | The tests |
 
 - **Counting tokens.** A `turn.step` hook runs after every model request and adds that response's `usage` to a total. The total is kept in the session's state, so it survives reloads.
-- **Drawing.** A `ui.render` hook for the `AbovePrompt` component returns the band: the creature on the left, the stats on the right.
+- **Drawing.** A `ui.render` hook for the `AbovePrompt` component returns the band: the creature on the left, the stats on the right. It draws only when the surface is `terminal`, and hands every other surface (desktop, VS Code, mobile) back to Claude Code untouched.
 - **Pixel art.** Each form is a 12×10 grid of letters, each letter mapped to a color in its palette. Every terminal cell shows two pixels with the half-block character `▀`: its foreground color is the top pixel and its background color is the bottom one. That makes the pixels square, so a 14×10-pixel canvas is just 14 columns × 5 rows. Empty pixels use the terminal's default background, which is why the pet looks transparent.
 - **Animation.** A 250 ms timer repaints only the creature, with `$.ui.blit`, without redrawing the rest of the band.
 

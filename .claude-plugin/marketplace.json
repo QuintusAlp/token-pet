@@ -1,5 +1,6 @@
 {
   "name": "token-pet",
   "owner": { "name": "QuintusAlp" },
+  "description": "token-pet: a pixel-art pet above the Claude Code CLI prompt that evolves as your conversation spends tokens.",
   "plugins": [{ "name": "token-pet", "source": "./" }]
 }

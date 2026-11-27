@@ -12,7 +12,9 @@ const BAND = {
     isCollapsed: false,
     isWorking: false,
     maxRows: 20,
+    bodyColumns: 120,
     scroll: { offset: 0, bodyRows: 20 },
+    view: {},
   },
 } as const
 
@@ -41,18 +43,26 @@ test('every sprite is 12x10 and uses only its own palette', async () => {
 
 test('a fresh conversation shows an egg in the band', async ($, on) => {
   on('clock.now', () => ({ value: 1_000_000 }))
-  on('session.usage', () => ({ value: { startedAt: 0, context: {}, rateLimits: [], cost: { usd: 0.12 } } }))
-  for (const surface of ['terminal', 'desktop'] as const) {
-    const ui = await $.ui.mount({ ...BAND, surface })
-    expect((await ui.find({ type: 'Text', text: /^EGG$/ }))?.text).toBe('EGG')
-    expect((await ui.find({ type: 'Text', text: /waiting for tokens/ }))?.text).toBe('waiting for tokens')
-    await ui.unmount()
-  }
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200_000 }, rateLimits: [], cost: { usd: 0.12 } } }))
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await ui.find({ type: 'Text', text: /^EGG$/ }))?.text).toBe('EGG')
+  expect((await ui.find({ type: 'Text', text: /waiting for tokens/ }))?.text).toBe('waiting for tokens')
+  await ui.unmount()
+})
+
+test('the pet lives in the CLI only, not in the desktop app', async ($, on) => {
+  on('clock.now', () => ({ value: 1_000_000 }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200_000 }, rateLimits: [] } }))
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.findAll({ type: 'Raster' })).toHaveLength(0)
+  expect(await ui.findAll({ type: 'Box' })).toHaveLength(0)
+  expect(await ui.findAll({ type: 'Text' })).toHaveLength(0)
+  await ui.unmount()
 })
 
 test('enough tokens grow it into a Muncher, fullscreen too', async ($, on) => {
   on('clock.now', () => ({ value: 1_000_000 }))
-  on('session.usage', () => ({ value: { startedAt: 0, context: {}, rateLimits: [] } }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200_000 }, rateLimits: [] } }))
   on('state.get', (_, e) =>
     e.key === 'isHidden'
       ? { value: { value: false, version: 1 } }
@@ -70,7 +80,7 @@ test('enough tokens grow it into a Muncher, fullscreen too', async ($, on) => {
 
 test('a band too short for the pet steps aside', async ($, on) => {
   on('clock.now', () => ({ value: 1_000_000 }))
-  on('session.usage', () => ({ value: { startedAt: 0, context: {}, rateLimits: [] } }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200_000 }, rateLimits: [] } }))
   const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, maxRows: 3 }, surface: 'terminal' })
   expect((await ui.find({ type: 'Text', text: /EGG/ })) == null).toBe(true)
   await ui.unmount()

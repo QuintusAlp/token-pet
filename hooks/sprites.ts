@@ -296,7 +296,3 @@ export function rasterCells(cells: readonly Cell[]): string {
   })
   return base64(bytes)
 }
-
-export function hex(color: number): string {
-  return '#' + color.toString(16).padStart(6, '0')
-}

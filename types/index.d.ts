@@ -16,7 +16,7 @@ declare module 'claude-code' {
   interface PluginState {
     'token-pet': {
       feed: Feed
-      /** Put away with /pet or by closing its pane. */
+      /** Put away with /pet. */
       isHidden: boolean
     }
   }

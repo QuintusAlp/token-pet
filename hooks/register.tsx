@@ -13,13 +13,10 @@ import {
   ROWS,
   STAGES,
   framePixels,
-  hex,
   rasterCells,
   stageIndexFor,
   toCells,
 } from './sprites'
-import type { Cell } from './sprites'
-
 const EMPTY: Feed = {
   input: 0,
   output: 0,
@@ -62,8 +59,8 @@ function bar(progress: number, width: number): string {
 }
 
 // What the animation timer needs. The module's own: a reload starts it over.
-type Site = { isTerminal: boolean }
-const sites = new Map<string, Site>()
+// The request ids of the bands currently mounted (terminal only).
+const sites = new Set<string>()
 let pet = { stageIndex: 0, lastFedAt: 0, evolvedAt: 0 }
 let isWorking = false
 let frame = 0
@@ -85,43 +82,17 @@ async function tick($: EngineInterface) {
   try {
     const now = await $.clock.now()
     const cells = rasterCells(toCells(framePixels(pet.stageIndex, moodAt(now))))
-    for (const [requestId, site] of sites) {
-      if (site.isTerminal) await $.ui.blit({ requestId, key: RASTER_KEY, cells })
-    }
+    // A band not mounted right now (collapsed, redrawing) answers `{ deny }`
+    // rather than throwing. Its site stays listed, so the next frame tries again.
+    for (const requestId of sites) await $.ui.blit({ requestId, key: RASTER_KEY, cells })
   } catch {
-    // Not mounted right now (collapsed, redrawing): the next frame tries again.
+    // The engine went away mid-frame (a reload): nothing to paint.
   } finally {
     isBlitting = false
   }
 }
 
-type Site$ = RenderInput<'AbovePrompt'>
-
-/** The creature: a Raster on the terminal, rows of colored text elsewhere. */
-function drawSprite($: EngineInterface, e: Site$, cells: readonly Cell[]): RenderElement {
-  if (e.surface === 'terminal') {
-    const { Raster } = $.ui.resolve(e)
-    return <Raster key={RASTER_KEY} columns={COLUMNS} rows={ROWS} cells={rasterCells(cells)} />
-  }
-  const { Box, Text } = $.ui.resolve(e)
-  const rows = []
-  for (let r = 0; r < ROWS; r++) {
-    const runs = []
-    for (let c = 0; c < COLUMNS; c++) {
-      const cell = cells[r * COLUMNS + c]!
-      runs.push(
-        <Text
-          color={cell.fg === null ? undefined : hex(cell.fg)}
-          backgroundColor={cell.bg === null ? undefined : hex(cell.bg)}
-        >
-          {cell.char}
-        </Text>,
-      )
-    }
-    rows.push(<Box key={`r${r}`}>{runs}</Box>)
-  }
-  return <Box flexDirection="column">{rows}</Box>
-}
+type Site$ = RenderInput<'AbovePrompt', 'terminal'>
 
 /** The band: the creature on the left, five lines of numbers beside it. */
 async function drawPet($: EngineInterface, e: Site$): Promise<RenderElement> {
@@ -133,12 +104,19 @@ async function drawPet($: EngineInterface, e: Site$): Promise<RenderElement> {
   const nextStage = STAGES[stageIndex + 1]
   const progress = progressOf(total)
   pet = { stageIndex, lastFedAt: f.lastFedAt, evolvedAt: f.evolvedAt }
-  sites.set(e.requestId, { isTerminal: e.surface === 'terminal' })
+  sites.add(e.requestId)
 
   const mood = moodAt(now)
   const { cost } = await $.session.usage()
-  const { Box, Text } = $.ui.resolve(e)
-  const sprite = drawSprite($, e, toCells(framePixels(stageIndex, mood)))
+  const { Box, Text, Raster } = $.ui.resolve(e)
+  const sprite = (
+    <Raster
+      key={RASTER_KEY}
+      columns={COLUMNS}
+      rows={ROWS}
+      cells={rasterCells(toCells(framePixels(stageIndex, mood)))}
+    />
+  )
 
   const moodLine = mood.isEvolving
     ? `✦ evolved into a ${stage.name}!`
@@ -255,8 +233,12 @@ export const register: Register = on => {
     return { text: 'Token pet put away. /pet brings it back.' }
   })
 
-  // Always the band above the prompt.
+  // The band above the prompt, in the CLI only: the desktop app, VS Code and
+  // mobile keep their own prompt area untouched.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    // The band keeps one requestId on every surface. Another surface's render
+    // leaves `sites` alone, or it would stop the terminal's animation.
+    if (e.surface !== 'terminal') return next(e)
     const stepAside = () => {
       sites.delete(e.requestId)
       return next(e)
