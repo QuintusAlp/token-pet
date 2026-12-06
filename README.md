@@ -29,7 +29,7 @@ A tiny pixel-art creature that lives above your Claude Code prompt and **feeds o
 - **The creature** (5 rows tall), animated:
   - idle, it shuffles from foot to foot (the egg wobbles);
   - while Claude works, it chomps and little gold tokens fly into its mouth;
-  - when it evolves, it flashes and sparkles, and you get a toast.
+  - when it evolves, it flashes and sparkles.
 - **Stats next to it:**
   - its form and a progress bar toward the next one;
   - tokens eaten, number of model requests, and cost so far;

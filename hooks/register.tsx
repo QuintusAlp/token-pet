@@ -194,7 +194,6 @@ export const register: Register = on => {
     const usage: ModelUsage | null = result.usage
     if (usage) {
       const now = await $.clock.now()
-      let evolvedTo: string | null = null
       await update($, feedAtom, f => {
         const before = stageIndexFor(totalOf(f))
         const fed: Feed = {
@@ -207,13 +206,8 @@ export const register: Register = on => {
           lastFedAt: now,
         }
         const after = stageIndexFor(totalOf(fed))
-        if (after > before) {
-          evolvedTo = STAGES[after]!.name
-          return { ...fed, evolvedAt: now }
-        }
-        return fed
+        return after > before ? { ...fed, evolvedAt: now } : fed
       })
-      if (evolvedTo) $.ui.toast(`✦ Your token pet evolved into a ${evolvedTo}!`)
     }
     return result
   })
