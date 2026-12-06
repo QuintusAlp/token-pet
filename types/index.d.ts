@@ -18,6 +18,8 @@ declare module 'claude-code' {
       feed: Feed
       /** Put away with /pet. */
       isHidden: boolean
+      /** Given with /pet name; empty when it has none. */
+      name: string
     }
   }
 }

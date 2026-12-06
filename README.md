@@ -29,14 +29,31 @@ A tiny pixel-art creature that lives above your Claude Code prompt and **feeds o
 - **The creature** (5 rows tall), animated:
   - idle, it shuffles from foot to foot (the egg wobbles);
   - while Claude works, it chomps and little gold tokens fly into its mouth;
-  - when it evolves, it flashes and sparkles.
+  - when it evolves, it flashes and sparkles;
+  - at rest, little hearts rise up its sides when it's happy, and rain falls when it's grumpy.
 - **Stats next to it:**
-  - its form and a progress bar toward the next one;
+  - its name, if you gave it one, its form and a progress bar toward the next one;
   - tokens eaten, number of model requests, and cost so far;
-  - the breakdown: input, output, cache read, cache write;
-  - its mood (`nom nom nom…`, `digesting`, `zzz…`).
+  - the breakdown: input, output, cache read, cache write, and the share served from the cache;
+  - its mood (`nom nom nom…`, `happy: a well-cached meal ♥`, `digesting`, `grumpy: too many cache misses`, `zzz…`).
 
 Every model request in the conversation counts, subagents included, and so does every token type. Cache reads are usually most of it. `/clear` starts a new conversation, so it also starts a new egg.
+
+### Its mood: a well-cached diet
+
+The pet doesn't just want more tokens. It wants cheap ones. Cache reads cost about a tenth of fresh input, so after its first few meals the pet judges what share of its prompt tokens came from the cache:
+
+| Share cached | Mood |
+| --- | --- |
+| 80% or more | happy, hearts rise |
+| 50% to 80% | content, digesting |
+| under 50% | grumpy, it rains |
+
+A long pause (the cache expires after about 5 minutes) or a conversation that keeps changing its beginning makes it grumpy.
+
+### Short on room
+
+When the space above the prompt is too short for the creature, the pet shrinks to one line: its name or form, a progress bar, tokens eaten and its mood.
 
 ## Install
 
@@ -63,9 +80,11 @@ The pet lives only in the Claude Code CLI, in a terminal. It does not show in th
 | Command | What it does |
 | --- | --- |
 | `/pet` | Put the pet away, or bring it back |
+| `/pet name <name>` | Name it (up to 20 characters). The name stays for your next conversations too |
+| `/pet name` | Take its name away |
 | `ctrl+x ctrl+a` | Collapse or expand the band above the prompt |
 
-The pet steps aside on its own when a survey uses the space above the prompt, or when there is not enough room for it.
+The pet steps aside on its own when a survey uses the space above the prompt. When there is room for one line but not the creature, it shows the compact line.
 
 ## Test and develop it yourself
 
@@ -91,7 +110,7 @@ claude plugin validate .   # reads the manifest and the hooks module the way Cla
 claude plugin test .       # runs tests/*.test.tsx in a simulated session
 ```
 
-The tests check that every sprite is 12×10 and uses only its own palette. They also check that a fresh conversation shows an egg, that the pet does not show in the desktop app, that 700k tokens show a Muncher, and that the band steps aside when it has no room.
+The tests check that every sprite is 12×10 and uses only its own palette, and that the hearts and rain show on every form without painting over the creature. They also check that a fresh conversation shows an egg, that the pet does not show in the desktop app, that 700k tokens show a Muncher, that a short band gets the compact line and an empty one none, that `/pet name` names it, and that its mood follows the share cached.
 
 ### 4. Type-check (optional)
 
@@ -117,6 +136,8 @@ The thresholds are the `at:` values in `hooks/sprites.ts`. Lower them temporaril
 - **Counting tokens.** A `turn.step` hook runs after every model request and adds that response's `usage` to a total. The total is kept in the session's state, so it survives reloads.
 - **Drawing.** A `ui.render` hook for the `AbovePrompt` component returns the band: the creature on the left, the stats on the right. It draws only when the surface is `terminal`, and hands every other surface (desktop, VS Code, mobile) back to Claude Code untouched.
 - **Pixel art.** Each form is a 12×10 grid of letters, each letter mapped to a color in its palette. Every terminal cell shows two pixels with the half-block character `▀`: its foreground color is the top pixel and its background color is the bottom one. That makes the pixels square, so a 14×10-pixel canvas is just 14 columns × 5 rows. Empty pixels use the terminal's default background, which is why the pet looks transparent.
+- **Mood.** The share cached is cache reads divided by all prompt tokens (input, cache read, cache write), judged from the fifth request on.
+- **Name.** Kept in the session's state for drawing, and in the store that sessions share, so a new conversation finds it.
 - **Animation.** A 250 ms timer repaints only the creature, with `$.ui.blit`, without redrawing the rest of the band.
 
 ### Customize

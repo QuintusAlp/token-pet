@@ -23,6 +23,9 @@ const CREAM = 0xf3e9d2
 const CREAM_SHADE = 0xcbb994
 const SPOT = 0x4fb3a9
 const GOLD = 0xffd166
+const PINK = 0xff6b9d
+const CLOUD_GREY = 0x8d99ae
+const RAIN = 0x4ea8de
 
 const eggPalette = { K, C: CREAM, A: CREAM_SHADE, D: SPOT }
 
@@ -190,7 +193,13 @@ export type FrameMood = {
   isEating: boolean
   /** It evolved a moment ago: flash. */
   isEvolving: boolean
+  /**
+   * How it feels about its diet, shown while it rests: hearts when most of
+   * what it ate came from the cache, rain when most did not.
+   */
+  feeling?: 'happy' | 'grumpy'
 }
+
 
 /** One animation frame as a grid of 0xRRGGBB pixels, NONE for transparent. */
 export function framePixels(stageIndex: number, mood: FrameMood): number[] {
@@ -232,6 +241,24 @@ export function framePixels(stageIndex: number, mood: FrameMood): number[] {
     const mouthY = stage.isEgg ? 5 : 7
     put(t, mouthY - (t % 2), GOLD)
     put(WIDTH - 1 - t, mouthY - 2 + (t % 2), GOLD)
+  }
+
+  // Its feeling, in the outer columns, the only ones every form leaves free:
+  // hearts rising up both sides when happy, rain falling when grumpy. It
+  // never paints over the creature.
+  if (!isEating && !isEvolving && mood.feeling) {
+    const putIfEmpty = (x: number, y: number, color: number) => {
+      if (px[y * WIDTH + x] === NONE) put(x, y, color)
+    }
+    for (const [x, offset] of [[0, 0], [WIDTH - 1, 4]] as const) {
+      const t = (frame + offset) % 8
+      if (mood.feeling === 'happy') {
+        putIfEmpty(x, HEIGHT - 2 - t, PINK)
+      } else {
+        putIfEmpty(x, 0, CLOUD_GREY)
+        putIfEmpty(x, 1 + (t % 4) * 2, RAIN)
+      }
+    }
   }
 
   // Sparkles: around the cosmic form always, around anything that just evolved.

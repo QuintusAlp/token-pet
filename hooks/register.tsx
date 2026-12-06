@@ -29,6 +29,10 @@ const EMPTY: Feed = {
 
 const feedAtom = atom({ plugin: 'token-pet', key: 'feed' } as const, EMPTY)
 const hiddenAtom = atom({ plugin: 'token-pet', key: 'isHidden' } as const, false)
+const nameAtom = atom({ plugin: 'token-pet', key: 'name' } as const, '')
+/** The name outlives the conversation: kept in the store shared by sessions. */
+const NAME_KEY = 'name'
+const MAX_NAME = 20
 
 const FRAME_MS = 250
 const EAT_MS = 3_000
@@ -53,6 +57,24 @@ export function progressOf(total: number): number {
   return Math.min(1, (total - from) / (next.at - from))
 }
 
+/**
+ * Share of the prompt tokens served from the cache (cheap) rather than read
+ * or written fresh; null until a few requests give enough to judge.
+ */
+export function cacheRateOf(f: Feed): number | null {
+  const prompt = f.input + f.cacheRead + f.cacheWrite
+  if (f.requests < 5 || prompt === 0) return null
+  return f.cacheRead / prompt
+}
+
+type Feeling = 'happy' | 'content' | 'grumpy'
+
+/** A well-cached diet makes a happy pet, a wasteful one a grumpy pet. */
+export function feelingOf(rate: number | null): Feeling | null {
+  if (rate === null) return null
+  return rate >= 0.8 ? 'happy' : rate >= 0.5 ? 'content' : 'grumpy'
+}
+
 function bar(progress: number, width: number): string {
   const filled = Math.round(progress * width)
   return '█'.repeat(filled) + '░'.repeat(width - filled)
@@ -61,17 +83,61 @@ function bar(progress: number, width: number): string {
 // What the animation timer needs. The module's own: a reload starts it over.
 // The request ids of the bands currently mounted (terminal only).
 const sites = new Set<string>()
-let pet = { stageIndex: 0, lastFedAt: 0, evolvedAt: 0 }
+let pet: { stageIndex: number; lastFedAt: number; evolvedAt: number; feeling: Feeling | null } = {
+  stageIndex: 0,
+  lastFedAt: 0,
+  evolvedAt: 0,
+  feeling: null,
+}
 let isWorking = false
 let frame = 0
 let isBlitting = false
 
+const isAsleep = (now: number, lastFedAt: number) => lastFedAt > 0 && now - lastFedAt > SLEEP_MS
+
 function moodAt(now: number) {
+  const isEating = isWorking || now - pet.lastFedAt < EAT_MS
+  const isEvolving = pet.evolvedAt > 0 && now - pet.evolvedAt < EVOLVE_MS
+  const shows = !isEating && !isEvolving && !isAsleep(now, pet.lastFedAt)
+  const feeling = shows && (pet.feeling === 'happy' || pet.feeling === 'grumpy') ? pet.feeling : undefined
+  return { frame, isEating, isEvolving, feeling }
+}
+
+/** Everything both the full band and the compact line say about the pet. */
+async function readPet($: EngineInterface) {
+  const f = await read($, feedAtom)
+  const name = await read($, nameAtom)
+  const now = await $.clock.now()
+  const total = totalOf(f)
+  const stageIndex = stageIndexFor(total)
+  const rate = cacheRateOf(f)
+  const feeling = feelingOf(rate)
+  pet = { stageIndex, lastFedAt: f.lastFedAt, evolvedAt: f.evolvedAt, feeling }
   return {
-    frame,
-    isEating: isWorking || now - pet.lastFedAt < EAT_MS,
-    isEvolving: pet.evolvedAt > 0 && now - pet.evolvedAt < EVOLVE_MS,
+    f,
+    name,
+    now,
+    total,
+    stageIndex,
+    stage: STAGES[stageIndex]!,
+    nextStage: STAGES[stageIndex + 1],
+    progress: progressOf(total),
+    rate,
+    feeling,
+    mood: moodAt(now),
   }
+}
+
+type Pet = Awaited<ReturnType<typeof readPet>>
+
+function moodLineOf({ f, name, now, stage, feeling, mood }: Pet): string {
+  if (mood.isEvolving) return `✦ ${name || 'it'} evolved into a ${stage.name}!`
+  if (isWorking) return stage.isEgg ? 'something stirs inside…' : 'nom nom nom…'
+  if (f.lastFedAt === 0) return 'waiting for tokens'
+  if (isAsleep(now, f.lastFedAt)) return 'zzz…'
+  if (feeling === 'happy') return 'happy: a well-cached meal ♥'
+  if (feeling === 'grumpy') return 'grumpy: too many cache misses'
+  return 'digesting'
 }
 
 /** One animation frame, painted straight into each mounted Raster. */
@@ -96,17 +162,9 @@ type Site$ = RenderInput<'AbovePrompt', 'terminal'>
 
 /** The band: the creature on the left, five lines of numbers beside it. */
 async function drawPet($: EngineInterface, e: Site$): Promise<RenderElement> {
-  const f = await read($, feedAtom)
-  const now = await $.clock.now()
-  const total = totalOf(f)
-  const stageIndex = stageIndexFor(total)
-  const stage = STAGES[stageIndex]!
-  const nextStage = STAGES[stageIndex + 1]
-  const progress = progressOf(total)
-  pet = { stageIndex, lastFedAt: f.lastFedAt, evolvedAt: f.evolvedAt }
+  const p = await readPet($)
+  const { f, name, total, stageIndex, stage, nextStage, progress, rate, mood } = p
   sites.add(e.requestId)
-
-  const mood = moodAt(now)
   const { cost } = await $.session.usage()
   const { Box, Text, Raster } = $.ui.resolve(e)
   const sprite = (
@@ -118,17 +176,7 @@ async function drawPet($: EngineInterface, e: Site$): Promise<RenderElement> {
     />
   )
 
-  const moodLine = mood.isEvolving
-    ? `✦ evolved into a ${stage.name}!`
-    : isWorking
-      ? stage.isEgg
-        ? 'something stirs inside…'
-        : 'nom nom nom…'
-      : f.lastFedAt === 0
-        ? 'waiting for tokens'
-        : now - f.lastFedAt > SLEEP_MS
-          ? 'zzz…'
-          : 'digesting'
+  const moodLine = moodLineOf(p)
   const toNext = nextStage
     ? `${Math.floor(progress * 100)}% → ${nextStage.name} at ${fmt(nextStage.at)}`
     : 'fully evolved'
@@ -140,10 +188,11 @@ async function drawPet($: EngineInterface, e: Site$): Promise<RenderElement> {
       <Box flexDirection="column" flexShrink={1}>
         <Text>
           <Text color={stage.color} bold>
-            {stage.name.toUpperCase()}
+            {name || stage.name.toUpperCase()}
           </Text>
           <Text dimColor>
-            {'  '}form {stageIndex + 1}/{STAGES.length}
+            {'  '}
+            {name ? `${stage.name} · ` : ''}form {stageIndex + 1}/{STAGES.length}
           </Text>
         </Text>
         <Text>
@@ -160,6 +209,7 @@ async function drawPet($: EngineInterface, e: Site$): Promise<RenderElement> {
         <Text dimColor>
           in {fmt(f.input)} · out {fmt(f.output)} · cache read {fmt(f.cacheRead)} · write{' '}
           {fmt(f.cacheWrite)}
+          {rate === null ? '' : ` · ${Math.round(rate * 100)}% cached`}
         </Text>
         <Text italic color={isWorking ? stage.color : undefined} dimColor={!isWorking}>
           {moodLine}
@@ -169,10 +219,40 @@ async function drawPet($: EngineInterface, e: Site$): Promise<RenderElement> {
   )
 }
 
+/** One line for a band too short for the creature: name, progress, mood. */
+async function drawCompact($: EngineInterface, e: Site$): Promise<RenderElement> {
+  // No Raster on screen: the animation has nothing to paint here.
+  sites.delete(e.requestId)
+  const p = await readPet($)
+  const { name, total, stage, nextStage, progress } = p
+  const { Text } = $.ui.resolve(e)
+  const toNext = nextStage ? ` ${Math.floor(progress * 100)}%` : ' max'
+  return (
+    <Text wrap="truncate-end">
+      <Text color={stage.color} bold>
+        {name ? `${name} (${stage.name})` : stage.name.toUpperCase()}
+      </Text>{' '}
+      <Text color={stage.color}>{bar(progress, 8)}</Text>
+      <Text dimColor>
+        {toNext} · {fmt(total)} tokens · {moodLineOf(p)}
+      </Text>
+    </Text>
+  )
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     $.clock.every(FRAME_MS, () => void tick($))
-    await $.command.register({ name: 'pet', description: 'Show or put away the token pet' })
+    await $.command.register({
+      name: 'pet',
+      description: 'Show or put away the token pet; /pet name <name> names it',
+      argumentHint: '[name <name>]',
+    })
+    // A name given in an earlier session comes back.
+    if ((await read($, nameAtom)) === '') {
+      const stored = await $.store.get(NAME_KEY)
+      if (typeof stored === 'string' && stored !== '') await update($, nameAtom, () => stored)
+    }
     // An earlier version docked the pet in a pane: close any it left open.
     for (const pane of await $.ui.panes()) await $.ui.close({ id: pane.id })
     return next(e)
@@ -218,7 +298,20 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('command.run', { command: 'pet' }, async $ => {
+  on('command.run', { command: 'pet' }, async ($, e) => {
+    const args = e.args.trim()
+    const naming = /^name(?:\s+(.*))?$/i.exec(args)
+    if (naming) {
+      const name = (naming[1] ?? '').trim().slice(0, MAX_NAME)
+      await update($, nameAtom, () => name)
+      await $.store.set(NAME_KEY, name)
+      return {
+        text: name ? `Your token pet is now called ${name}.` : 'Your token pet no longer has a name.',
+      }
+    }
+    if (args !== '') {
+      return { text: 'Usage: /pet puts the pet away or brings it back; /pet name <name> names it.' }
+    }
     if (await read($, hiddenAtom)) {
       await update($, hiddenAtom, () => false)
       return { text: 'Your token pet is back.' }
@@ -239,7 +332,8 @@ export const register: Register = on => {
     }
     if (e.props.hasSurvey || (await read($, hiddenAtom))) return stepAside()
 
-    if (e.props.maxRows < ROWS) return stepAside()
+    if (e.props.maxRows < 1) return stepAside()
+    if (e.props.maxRows < ROWS) return drawCompact($, e)
     return drawPet($, e)
   })
 }
